@@ -1,3 +1,21 @@
+<!--
+Sync Impact Report
+- Version change: 1.0.0 → 2.0.0 (MAJOR: Principle IV's rule that unmapped columns never enter
+  the raw vault is redefined, so new drift columns now must enter it)
+- Modified principles:
+  - II. Raw Vault Fidelity: added automatic schema drift handling (new columns go to a default
+    satellite; drift events logged and measured); rationale updated.
+  - IV. Security & Data Privacy: drift columns are an exception to the mapping rule; default
+    satellites added to the restricted locations; rationale updated.
+- Added sections: none
+- Removed sections: none
+- Scope & Boundaries: schema drift removed from the out-of-scope list.
+- Deferred items:
+  - Default satellite structure and handling of non-additive drift: to be defined in the
+    feature spec.
+  - TODO(LANDING_ZONE_RETENTION): unchanged, still open.
+-->
+
 # Teller Constitution
 
 ## Core Principles
@@ -42,9 +60,18 @@ without reading platform code.
   hub, link, or satellite rows.
 - Concurrent loads that write to the same table (for example, two pipelines feeding a shared
   hub) MUST NOT lose or corrupt commits. The plan MUST name the mechanism that guarantees this.
+- Schema drift MUST be handled automatically. Each load MUST compare the incoming file's schema
+  with the last-known schema recorded for that source:
+  - New columns MUST be added automatically to a default satellite in the raw vault, without a
+    config change.
+  - Every detected drift MUST be logged as a structured event and published as a metric, listing
+    column names and types only, never data values.
+  - The structure of the default satellite, and how other kinds of drift (such as removed
+    columns or type changes) are handled, are defined in the feature spec.
 
-**Rationale**: The raw vault is the auditable system of record. If it changes source data or
-computes keys inconsistently, nothing built on top of it can be trusted or reconciled.
+**Rationale**: The raw vault is the auditable system of record. If it changes source data, drops
+newly delivered columns, or computes keys inconsistently, nothing built on top of it can be
+trusted or reconciled.
 
 ### III. Simplicity First (YAGNI)
 
@@ -75,15 +102,18 @@ unambiguous config surface is easier to validate, document, and support.
 - Every pipeline config that maps personal or sensitive data into the raw vault MUST identify
   those fields and state how each is handled (masked, hashed, tokenized, or retained with
   justification).
-- Columns not mapped in a pipeline config (including new columns from schema drift) MUST NOT
-  enter the raw vault until they are mapped, which brings them under the rule above. Until then
-  they exist only in landing-zone files and, during a load, in staging. Staging and quarantine
-  MUST be treated as restricted because they can hold unclassified data.
+- Columns that exist when a pipeline is configured but are not mapped in its config MUST NOT
+  enter the raw vault. New columns detected by schema drift are the exception: they are added to
+  the default satellite automatically (Principle II) without prior review, and the drift alert is
+  the trigger to classify them and map them in config.
+- Staging, quarantine, and default satellites MUST be treated as restricted because they can
+  hold unclassified data.
 - Raw personal data and sample records MUST NOT be written to logs, metrics, error messages, or
   test fixtures. Test data MUST be synthetic or irreversibly anonymized.
 
 **Rationale**: The platform moves data in bulk for many teams, so one leak exposes whole
-datasets. Mapping is the review point that keeps unclassified data out of the vault.
+datasets. Mapping is the review point for personal data, and anything that arrives before that
+review stays in restricted locations until it happens.
 
 ### V. Observability
 
@@ -108,8 +138,7 @@ to see exactly what happened to each file without reading code.
   into the raw vault; the config schema and validator; platform deployment.
 - **Out of scope**: moving data from source systems into the landing zone (owned by application
   teams); the business vault and information marts; personal-data erasure in the raw vault; the
-  method for hashing personal data; how schema drift in landing-zone files is detected and
-  handled. The last three are to be addressed by future amendments.
+  method for hashing personal data. The last two are to be addressed by future amendments.
 - **Landing zone as archive**: because staging is transient, the landing zone is the only
   long-term copy of delivered data. Application teams MUST NOT modify or delete delivered files
   within the agreed retention period of TODO(LANDING_ZONE_RETENTION): period not yet agreed with
@@ -174,4 +203,4 @@ to see exactly what happened to each file without reading code.
 - Every plan and code review MUST check compliance with this constitution. Violations MUST be
   fixed or explicitly justified in the plan's Complexity Tracking table.
 
-**Version**: 1.0.0 | **Ratified**: 2026-11-17 | **Last Amended**: 2026-11-17
+**Version**: 2.0.0 | **Ratified**: 2026-11-17 | **Last Amended**: 2026-12-08
